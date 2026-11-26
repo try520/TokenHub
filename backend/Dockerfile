@@ -32,8 +32,14 @@ WORKDIR /src
 ARG GOPROXY=https://proxy.golang.org,direct
 ARG TOKENHUB_VERSION=0.11.0
 ARG TOKENHUB_BUILD_TYPE=source
+ARG ALPINE_MIRROR=
 ENV GOPROXY=$GOPROXY
-RUN apk add --no-cache gcc musl-dev
+# Allow overriding the apk mirror for cross-platform builds where the default
+# CDN may be unreachable (e.g. arm64 via QEMU). Empty keeps the image default.
+RUN if [ -n "$ALPINE_MIRROR" ]; then \
+      sed -i "s|dl-cdn.alpinelinux.org/alpine|$ALPINE_MIRROR|g" /etc/apk/repositories; \
+    fi && \
+    apk add --no-cache gcc musl-dev
 COPY backend/go.mod ./backend/go.mod
 COPY backend/go.sum ./backend/go.sum
 COPY backend/cmd ./backend/cmd
@@ -74,6 +80,13 @@ COPY --chown=node:node data/provider-catalog.json /usr/local/lib/tokenhub-image/
 COPY --chown=node:node data/builtin-plugins /usr/local/lib/tokenhub-image/catalog/builtin-plugins
 COPY deploy/container/tokenhub-build-id /usr/local/bin/tokenhub-build-id
 COPY deploy/container/tokenhub-entrypoint /usr/local/bin/tokenhub-entrypoint
+
+# Shell scripts are stored with CRLF line endings; normalize them so Linux
+# can resolve their shebangs before the build and runtime invoke them.
+RUN sed -i 's/\r$//' \
+      /usr/local/bin/tokenhub-build-id \
+      /usr/local/bin/tokenhub-entrypoint \
+      /usr/local/lib/tokenhub-image/bin/tokenhub-run
 
 RUN printf '%s\n' "$TOKENHUB_VERSION" >/usr/local/lib/tokenhub-image/VERSION && \
     chmod 0755 \

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -1009,6 +1010,67 @@ func (s *GormStore) RecordRequestPayload(requestID string, requestBody string, r
 		ResponseTruncated: responseTruncated,
 		CreatedAt:         time.Now().UTC(),
 	}).Error
+}
+
+func (s *GormStore) RecordRequestUserMessage(message RequestUserMessage) {
+	message.UserContent = strings.TrimSpace(message.UserContent)
+	if strings.TrimSpace(message.RequestID) == "" || utf8.RuneCountInString(message.UserContent) < 5 {
+		return
+	}
+	// De-duplicate at write time: replayed or retried requests carrying the
+	// exact same user text must not create another row for the same sender.
+	query := s.db.Model(&RequestUserMessage{}).Where("user_content = ?", message.UserContent)
+	if attributedUser := strings.TrimSpace(message.AttributedUser); attributedUser != "" {
+		query = query.Where("attributed_user = ?", attributedUser)
+	}
+	var existing int64
+	if err := query.Limit(1).Count(&existing).Error; err == nil && existing > 0 {
+		return
+	}
+	if message.ID == "" {
+		message.ID = NewID("rum")
+	}
+	if message.CreatedAt.IsZero() {
+		message.CreatedAt = time.Now().UTC()
+	}
+	_ = s.db.Create(&message).Error
+}
+
+func (s *GormStore) ListRequestUserMessages(requestIDs []string) map[string]RequestUserMessage {
+	result := make(map[string]RequestUserMessage, len(requestIDs))
+	if len(requestIDs) == 0 {
+		return result
+	}
+	var messages []RequestUserMessage
+	if err := s.db.Where("request_id IN ?", requestIDs).Find(&messages).Error; err != nil {
+		return result
+	}
+	for _, message := range messages {
+		result[message.RequestID] = message
+	}
+	return result
+}
+
+// DeleteRequestUserMessagesBefore removes rows older than cutoff in batches so
+// large deletes do not hold long locks on the database.
+func (s *GormStore) DeleteRequestUserMessagesBefore(ctx context.Context, cutoff time.Time, batchSize int) (int64, error) {
+	if batchSize <= 0 {
+		batchSize = requestUserMessageRetentionBatchSize
+	}
+	var total int64
+	for {
+		result := s.db.WithContext(ctx).
+			Exec(`DELETE FROM request_user_messages WHERE id IN (
+				SELECT id FROM request_user_messages WHERE created_at < ? ORDER BY created_at, id LIMIT ?
+			)`, cutoff, batchSize)
+		if result.Error != nil {
+			return total, result.Error
+		}
+		total += result.RowsAffected
+		if result.RowsAffected < int64(batchSize) {
+			return total, nil
+		}
+	}
 }
 
 func (s *GormStore) rollbackImageJobAdmission(tx *gorm.DB, job ImageJob) error {

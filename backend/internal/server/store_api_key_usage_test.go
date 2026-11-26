@@ -26,6 +26,13 @@ func TestAdminAPIKeyUsageAndRequestFiltersPreserveKeyScope(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
+	// The audit table is sourced from request_user_messages.
+	if err := store.db.Create(&[]RequestUserMessage{
+		{ID: "rum_visible_usage", RequestID: "req_visible_usage", UserContent: "distinct visible usage question", ProjectID: key.ProjectID, APIKeyID: key.ID, ModelName: "gpt-visible", CreatedAt: now},
+		{ID: "rum_hidden_usage", RequestID: "req_hidden_usage", UserContent: "distinct hidden usage question", ProjectID: otherProject.ID, APIKeyID: otherKey.ID, ModelName: "gpt-hidden", CreatedAt: now},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 
 	usage := doJSON(t, app, http.MethodGet, "/api/admin/api-keys/"+key.ID+"/usage", nil, userToken)
 	if usage.Code != http.StatusOK || !containsJSONField(usage.Body, "request_count", float64(1)) {

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -29,6 +31,14 @@ func TestAdminRequestLogsDefaultsToTwentyItems(t *testing.T) {
 		}).Error; err != nil {
 			t.Fatal(err)
 		}
+		seedAuditMessage(t, store, RequestUserMessage{
+			RequestID:   fmt.Sprintf("req_%02d", index),
+			UserContent: fmt.Sprintf("distinct audit question number %d", index),
+			ProjectID:   "project_audit_page",
+			APIKeyID:    "key_audit_page",
+			ModelName:   "gpt-audit",
+			CreatedAt:   createdAt.Add(time.Duration(index) * time.Second),
+		})
 	}
 	if err := store.db.Create(&UsageRecord{
 		ID:          "usage_audit_page",
@@ -63,18 +73,15 @@ func TestAdminRequestLogsDefaultsToTwentyItems(t *testing.T) {
 	if payload.Summary.All != 25 || payload.Summary.OK != 20 || payload.Summary.Error != 5 || payload.Summary.AverageLatencyMS != 113 {
 		t.Fatalf("unexpected summary: %+v", payload.Summary)
 	}
-	if payload.Data[0].ID != "log_25" || payload.Data[19].ID != "log_06" {
-		t.Fatalf("expected stable created_at/id order, got first=%s last=%s", payload.Data[0].ID, payload.Data[19].ID)
-	}
-	if payload.Data[0].UsageRecordCount != 1 || payload.Data[0].TotalTokens != 42 || payload.Data[0].EstimatedCostUSD != 0.0042 {
-		t.Fatalf("expected current-page usage enrichment, got %+v", payload.Data[0])
+	if payload.Data[0].RequestID != "req_25" || payload.Data[19].RequestID != "req_06" {
+		t.Fatalf("expected stable created_at/id order, got first=%s last=%s", payload.Data[0].RequestID, payload.Data[19].RequestID)
 	}
 	secondResponse := doJSON(t, New(store).Handler(), http.MethodGet, "/api/admin/audit/requests?page=2", nil, "")
 	var secondPage RequestLogPage
 	if err := json.Unmarshal([]byte(secondResponse.Body), &secondPage); err != nil {
 		t.Fatal(err)
 	}
-	if len(secondPage.Data) != 5 || secondPage.Data[0].ID != "log_05" || secondPage.Data[4].ID != "log_01" {
+	if len(secondPage.Data) != 5 || secondPage.Data[0].RequestID != "req_05" || secondPage.Data[4].RequestID != "req_01" {
 		t.Fatalf("expected stable non-overlapping second page, got %+v", secondPage.Data)
 	}
 }
@@ -99,6 +106,14 @@ func TestAdminRequestLogsFiltersStatusBeforePagination(t *testing.T) {
 		}).Error; err != nil {
 			t.Fatal(err)
 		}
+		seedAuditMessage(t, store, RequestUserMessage{
+			RequestID:   fmt.Sprintf("status_req_%02d", index),
+			UserContent: fmt.Sprintf("distinct status question number %d", index),
+			ProjectID:   "project_status_page",
+			APIKeyID:    "key_status_page",
+			ModelName:   "gpt-status",
+			CreatedAt:   createdAt,
+		})
 	}
 
 	response := doJSON(t, New(store).Handler(), http.MethodGet, "/api/admin/audit/requests?status=error&page=1&page_size=5", nil, "")
@@ -116,9 +131,13 @@ func TestAdminRequestLogsFiltersStatusBeforePagination(t *testing.T) {
 	if len(payload.Data) != 5 {
 		t.Fatalf("expected five error logs on the first page, got %d", len(payload.Data))
 	}
-	for _, log := range payload.Data {
-		if log.StatusCode < http.StatusBadRequest {
-			t.Fatalf("status filter returned successful request: %+v", log)
+	for _, row := range payload.Data {
+		if !strings.HasPrefix(row.RequestID, "status_req_") {
+			t.Fatalf("status filter returned unexpected row: %+v", row)
+		}
+		index, parseErr := strconv.Atoi(strings.TrimPrefix(row.RequestID, "status_req_"))
+		if parseErr != nil || index <= 25 {
+			t.Fatalf("status filter returned successful request: %+v", row)
 		}
 	}
 	if payload.Pagination.Total != 6 || payload.Pagination.TotalPages != 2 {
@@ -142,6 +161,13 @@ func TestAdminRequestLogsFiltersExactModelAndInclusiveTimeRange(t *testing.T) {
 		if err := store.db.Create(&logs[index]).Error; err != nil {
 			t.Fatal(err)
 		}
+		seedAuditMessage(t, store, RequestUserMessage{
+			RequestID:   logs[index].RequestID,
+			UserContent: "distinct model range question " + logs[index].RequestID,
+			ProjectID:   "project_model_range",
+			ModelName:   logs[index].ModelName,
+			CreatedAt:   logs[index].CreatedAt,
+		})
 	}
 
 	path := "/api/admin/audit/requests?model=gpt-4&since=" + url.QueryEscape(base.Format(time.RFC3339Nano)) + "&until=" + url.QueryEscape(base.Add(time.Hour).Format(time.RFC3339Nano))
@@ -153,7 +179,7 @@ func TestAdminRequestLogsFiltersExactModelAndInclusiveTimeRange(t *testing.T) {
 	if err := json.Unmarshal([]byte(response.Body), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if len(payload.Data) != 2 || payload.Data[0].ID != "log_until" || payload.Data[1].ID != "log_since" {
+	if len(payload.Data) != 2 || payload.Data[0].RequestID != "req_until" || payload.Data[1].RequestID != "req_since" {
 		t.Fatalf("expected inclusive exact-model results, got %+v", payload.Data)
 	}
 	if payload.Pagination.Total != 2 || payload.Summary.All != 2 || payload.Summary.OK != 1 || payload.Summary.Error != 1 || payload.Summary.AverageLatencyMS != 300 {
@@ -196,6 +222,14 @@ func TestAdminRequestLogsSearchesExistingAuditFields(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
+	seedAuditMessage(t, store, RequestUserMessage{
+		RequestID:   "req-needle-id",
+		UserContent: "distinct needle search question",
+		ProjectID:   project.ID,
+		APIKeyID:    "key-needle-id",
+		ModelName:   "gpt-needle-model",
+		CreatedAt:   createdAt,
+	})
 	if err := store.db.Create(&RequestLog{
 		ID:         "log_search_noise",
 		RequestID:  "req-unrelated",
@@ -236,7 +270,7 @@ func TestAdminRequestLogsSearchesExistingAuditFields(t *testing.T) {
 			if err := json.Unmarshal([]byte(response.Body), &payload); err != nil {
 				t.Fatal(err)
 			}
-			if len(payload.Data) != 1 || payload.Data[0].ID != "log_search_match" {
+			if len(payload.Data) != 1 || payload.Data[0].RequestID != "req-needle-id" {
 				t.Fatalf("keyword %q returned unexpected data: %+v", keyword, payload.Data)
 			}
 			if payload.Pagination.Total != 1 || payload.Summary.All != 1 || payload.Summary.Error != 1 {
@@ -336,6 +370,19 @@ func TestRequestLogPaginationIndexesCoverVisibleScopes(t *testing.T) {
 	}
 }
 
+// seedAuditMessage inserts a request_user_messages row directly. The audit
+// table is sourced from this table, so tests must seed it explicitly rather
+// than relying on request_logs.
+func seedAuditMessage(t *testing.T, store *GormStore, message RequestUserMessage) {
+	t.Helper()
+	if message.ID == "" {
+		message.ID = "rum_" + message.RequestID
+	}
+	if err := store.db.Create(&message).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUserRequestLogScopeRunsBeforePagination(t *testing.T) {
 	store := NewMemoryStore()
 	user, err := store.CreateAdminUser(AdminUser{
@@ -389,6 +436,13 @@ func TestUserRequestLogScopeRunsBeforePagination(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
+	seedAuditMessage(t, store, RequestUserMessage{
+		RequestID:   "req_scope_own",
+		UserContent: "distinct own scope question",
+		ProjectID:   project.ID,
+		APIKeyID:    ownKey.ID,
+		CreatedAt:   createdAt,
+	})
 	for index := 1; index <= 25; index++ {
 		if err := store.db.Create(&RequestLog{
 			ID:         fmt.Sprintf("log_scope_other_%02d", index),
@@ -400,6 +454,13 @@ func TestUserRequestLogScopeRunsBeforePagination(t *testing.T) {
 		}).Error; err != nil {
 			t.Fatal(err)
 		}
+		seedAuditMessage(t, store, RequestUserMessage{
+			RequestID:   fmt.Sprintf("req_scope_other_%02d", index),
+			UserContent: fmt.Sprintf("distinct other scope question %d", index),
+			ProjectID:   project.ID,
+			APIKeyID:    otherKey.ID,
+			CreatedAt:   createdAt.Add(time.Duration(index) * time.Second),
+		})
 	}
 	for _, record := range []UsageRecord{
 		{ID: "usage_scope_own", RequestID: "req_scope_own", ProjectID: project.ID, APIKeyID: ownKey.ID, TotalTokens: 42, CostUSD: 0.0042, CreatedAt: createdAt},
@@ -435,10 +496,10 @@ func TestUserRequestLogScopeRunsBeforePagination(t *testing.T) {
 	if len(payload.Data) != 1 || payload.Data[0].RequestID != "req_scope_own" {
 		t.Fatalf("user scope leaked another key's log from the same project: %+v", payload.Data)
 	}
-	if payload.Data[0].TotalTokens != 42 || payload.Data[0].EstimatedCostUSD != 0.0042 || payload.Data[0].UsageRecordCount != 1 {
-		t.Fatalf("user scope leaked colliding hidden usage into the visible log: %+v", payload.Data[0])
-	}
 	if payload.Pagination.Total != 1 || payload.Summary.All != 1 {
 		t.Fatalf("hidden logs must not participate in metadata: pagination=%+v summary=%+v", payload.Pagination, payload.Summary)
+	}
+	if payload.Data[0].UserContent != "distinct own scope question" || payload.Data[0].APIKeyID != ownKey.ID {
+		t.Fatalf("scope row must be built from request_user_messages: %+v", payload.Data[0])
 	}
 }

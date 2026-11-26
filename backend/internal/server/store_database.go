@@ -970,6 +970,7 @@ func schemaModels() []any {
 		&UsageRecord{},
 		&AnalyticsSequence{},
 		&RequestLog{},
+		&RequestUserMessage{},
 		&AnalyticsCredential{},
 		&RequestPayloadLog{},
 		&ImageJob{},

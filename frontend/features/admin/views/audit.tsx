@@ -6,7 +6,7 @@ import { type AdminUser, type ApiContext, type AppData, type RequestDetail, type
 import { auditRequestPagePath, auditRequestTimeRangeParameters, type AuditRequestStatus, type AuditRequestTimeRange } from "../domain/audit-request-page";
 import { copyText } from "../domain/clipboard";
 import { apiKeyAuditLabel, projectName, providerAttemptLabel, providerAuditLabel, providerResourceAuditLabel } from "../domain/entities";
-import { compactNumber, formatMoney, formatNumber, formatTime } from "../domain/formatting";
+import { formatMoney, formatNumber, formatTime } from "../domain/formatting";
 import { actionLabel, enumValueLabel, resourceTypeLabel } from "../domain/labels";
 import { countWithUnit, routeAttemptCountText, tx } from "../i18n/runtime";
 import { adminFetch, isAuthExpiredError } from "../resources/payloads";
@@ -26,10 +26,6 @@ export function AuditView({ api, data, user }: { api: ApiContext; data: AppData;
   const [requestSummary, setRequestSummary] = useState<RequestLogSummary>(() => emptyRequestLogSummary());
   const [requestListLoading, setRequestListLoading] = useState(false);
   const [requestListError, setRequestListError] = useState("");
-  const [selectedRequestID, setSelectedRequestID] = useState("");
-  const [detail, setDetail] = useState<RequestDetail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [detailError, setDetailError] = useState("");
   const showAdminAudit = canViewAdminAudit(user);
   const modelOptions = useMemo(
     () => [...new Set(data.models.map((model) => model.name).filter(Boolean))].sort((left, right) => left.localeCompare(right)),
@@ -103,55 +99,6 @@ export function AuditView({ api, data, user }: { api: ApiContext; data: AppData;
       },
     };
   }, [requestLogs.length, requestPage, requestPageSize, requestPagination.total, requestPagination.total_pages]);
-
-  useEffect(() => {
-    if (activeAuditTab !== "requests") return;
-    if (requestLogs.length === 0) {
-      setSelectedRequestID("");
-      setDetail(null);
-      return;
-    }
-    const selectedVisible = requestLogs.some((log) => log.request_id === selectedRequestID);
-    if (!selectedRequestID || !selectedVisible) {
-      setSelectedRequestID(requestLogs[0].request_id);
-    }
-  }, [activeAuditTab, requestLogs, selectedRequestID]);
-
-  useEffect(() => {
-    if (activeAuditTab !== "requests") return;
-    if (!selectedRequestID) {
-      setDetail(null);
-      return;
-    }
-    let alive = true;
-    setDetailLoading(true);
-    setDetailError("");
-    adminFetch(api, `/api/admin/audit/requests/${encodeURIComponent(selectedRequestID)}`)
-      .then(async (resp) => {
-        if (!resp.ok) throw new Error(`request detail ${resp.status}`);
-        return (await resp.json()) as RequestDetail;
-      })
-      .then((payload) => {
-        if (!alive) return;
-        setDetail({
-          log: payload.log,
-          usage: payload.usage ?? [],
-          attempts: payload.attempts ?? [],
-          payload: payload.payload ?? null,
-        });
-      })
-      .catch((err) => {
-        if (isAuthExpiredError(err) || !alive) return;
-        setDetail(null);
-        setDetailError(err instanceof Error ? err.message : tx("请求详情加载失败"));
-      })
-      .finally(() => {
-        if (alive) setDetailLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [activeAuditTab, api, selectedRequestID]);
 
   const requestStats = useMemo(() => {
     const successRate = requestSummary.all ? Math.round((requestSummary.ok / requestSummary.all) * 100) : 0;
@@ -271,57 +218,22 @@ export function AuditView({ api, data, user }: { api: ApiContext; data: AppData;
               <RequestMetric label="平均延迟" value={`${requestStats.averageLatency}ms`} icon={Gauge} />
             </div>
 
-            <div className="request-history-layout">
-              <div className="request-list-panel" aria-busy={requestListLoading}>
-                <div className="request-list-head">
-                  <span>{tx("请求列表")}</span>
-                  <strong>{countWithUnit(requestPagination.total, "条", "record", "件")}</strong>
-                </div>
-                {requestListError ? (
-                  <div className="compact-empty">{requestListError}</div>
-                ) : requestListLoading && requestLogs.length === 0 ? (
-                  <div className="compact-empty">{tx("加载中")}...</div>
-                ) : requestLogs.length === 0 ? (
-                  <div className="compact-empty">{tx("没有匹配的请求记录")}</div>
-                ) : (
-                  <div className="request-list" role="list">
-                    {requestLogs.map((log) => (
-                      <button
-                        key={log.request_id}
-                        type="button"
-                        className={`request-list-row ${selectedRequestID === log.request_id ? "active" : ""}`}
-                        onClick={() => setSelectedRequestID(log.request_id)}
-                      >
-                        <span className="request-row-main">
-                          <strong>{log.model || "-"}</strong>
-                          <span>{log.request_id}</span>
-                        </span>
-                        <span className="request-row-meta">
-                          <span>{providerAuditLabel(data, log)}</span>
-                          <span>{formatTime(log.created_at)}</span>
-                          {log.usage_record_count ? <span>{compactNumber(log.total_tokens ?? 0)} Token</span> : null}
-                          {log.usage_record_count ? <span>${formatMoney(log.estimated_cost_usd ?? 0)}</span> : null}
-                        </span>
-                        <span className="request-row-tail">
-                          <StatusPill status={log.status_code >= 400 ? "error" : "ok"} label={String(log.status_code || "-")} />
-                          <span>{log.latency_ms || 0}ms</span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <PaginationControls pagination={requestLogPagination} totalItems={requestPagination.total} />
-              </div>
-
-              <RequestDetailPanel
-                data={data}
-                requestID={selectedRequestID}
-                detail={detail?.log.request_id === selectedRequestID ? detail : null}
-                loading={detailLoading}
-                error={detailError}
-                showProviderCost={showAdminAudit}
-              />
-            </div>
+            {requestListError ? (
+              <div className="compact-empty status-line error">{requestListError}</div>
+            ) : requestListLoading ? (
+              <div className="compact-empty">{tx("加载中")}...</div>
+            ) : null}
+            <SimpleTable
+              columns={[tx("用户内容"), tx("发送者"), tx("模型名称"), tx("团队名称"), tx("发送时间")]}
+              rows={requestLogs.map((log) => [
+                log.user_content || "-",
+                log.sender || "-",
+                log.model || "-",
+                log.team_name || "-",
+                formatTime(log.created_at),
+              ])}
+            />
+            <PaginationControls pagination={requestLogPagination} totalItems={requestPagination.total} />
           </div>
         </DataSection>
       ) : (

@@ -22,15 +22,23 @@ func (s *Server) handleAdminRequestLogs(w http.ResponseWriter, r *http.Request) 
 		writeError(w, r, err)
 		return
 	}
-	page, err := s.store.QueryRequestLogs(query)
+	// Summary counts and status tabs remain sourced from request_logs.
+	summaryPage, err := s.store.QueryRequestLogs(query)
 	if err != nil {
 		writeError(w, r, err)
 		return
 	}
-	if !s.canViewGlobalOperations(user) {
-		for index := range page.Data {
-			page.Data[index].ProviderCostUSD = 0
-		}
+	// The audit table itself is a pure view of request_user_messages; it must
+	// not be backed by request_logs rows.
+	messagePage, err := s.store.QueryRequestUserMessages(query)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	page := RequestLogPage{
+		Data:       s.requestUserMessageRows(messagePage.Data),
+		Pagination: messagePage.Pagination,
+		Summary:    summaryPage.Summary,
 	}
 	writeJSON(w, http.StatusOK, page)
 }

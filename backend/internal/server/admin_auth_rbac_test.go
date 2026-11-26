@@ -1255,6 +1255,16 @@ func TestUserRequestAuditIsScopedToOwnLogs(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
+	// The audit table reads request_user_messages; seed a message for the
+	// visible request and one for the hidden request to exercise row scope.
+	for _, message := range []RequestUserMessage{
+		{ID: "rum_user_visible", RequestID: "req_user_visible", UserContent: "distinct visible user question", ProjectID: project.ID, APIKeyID: key.ID, ModelName: "gpt-4.1-mini", CreatedAt: now},
+		{ID: "rum_other_hidden", RequestID: "req_other_hidden", UserContent: "distinct hidden user question", ProjectID: otherProject.ID, APIKeyID: otherKey.ID, ModelName: "gpt-4.1-mini", CreatedAt: now},
+	} {
+		if err := store.db.Create(&message).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := store.db.Create(&RequestPayloadLog{
 		ID:           "payload_user_visible",
 		RequestID:    "req_user_visible",

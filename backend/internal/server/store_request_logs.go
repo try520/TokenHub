@@ -41,6 +41,89 @@ type RequestLogPage struct {
 	Summary    RequestLogSummary    `json:"summary"`
 }
 
+// RequestUserMessagePage holds rows read directly from request_user_messages.
+// The audit table is sourced from this table, not from request_logs.
+type RequestUserMessagePage struct {
+	Data       []RequestUserMessage `json:"data"`
+	Pagination RequestLogPagination `json:"pagination"`
+}
+
+func (s *GormStore) QueryRequestUserMessages(query RequestLogQuery) (RequestUserMessagePage, error) {
+	base := requestUserMessageBaseQuery(s.db, query)
+	var total int64
+	if err := base.Count(&total).Error; err != nil {
+		return RequestUserMessagePage{}, err
+	}
+	messages := make([]RequestUserMessage, 0, query.PageSize)
+	offset := (query.Page - 1) * query.PageSize
+	if err := base.Order("created_at DESC, id DESC").Limit(query.PageSize).Offset(offset).Find(&messages).Error; err != nil {
+		return RequestUserMessagePage{}, err
+	}
+	totalPages := 0
+	if total > 0 {
+		totalPages = int((total + int64(query.PageSize) - 1) / int64(query.PageSize))
+	}
+	return RequestUserMessagePage{
+		Data: messages,
+		Pagination: RequestLogPagination{
+			Page:       query.Page,
+			PageSize:   query.PageSize,
+			Total:      total,
+			TotalPages: totalPages,
+		},
+	}, nil
+}
+
+func requestUserMessageBaseQuery(db *gorm.DB, query RequestLogQuery) *gorm.DB {
+	scoped := applyRequestUserMessageScope(db.Model(&RequestUserMessage{}), query)
+	if query.ModelName != "" {
+		scoped = scoped.Where("model_name = ?", query.ModelName)
+	}
+	if !query.Since.IsZero() {
+		scoped = scoped.Where("created_at >= ?", query.Since)
+	}
+	if !query.Until.IsZero() {
+		scoped = scoped.Where("created_at <= ?", query.Until)
+	}
+	keyword := strings.TrimSpace(query.Keyword)
+	if keyword != "" {
+		pattern := "%" + escapeLikePattern(strings.ToLower(keyword)) + "%"
+		messageKeyword := "(LOWER(COALESCE(user_content, '')) LIKE ? ESCAPE '!' OR " +
+			"LOWER(COALESCE(request_id, '')) LIKE ? ESCAPE '!' OR " +
+			"LOWER(COALESCE(model_name, '')) LIKE ? ESCAPE '!')"
+		// Audit metadata (project, API key, provider, status code, ...) lives in
+		// request_logs. Use it only to resolve matching request IDs so search
+		// keeps working; no metadata field is displayed and every displayed
+		// value still comes from request_user_messages.
+		auditRequestIDs := applyRequestLogKeyword(db.Table("request_logs").Select("request_id"), keyword)
+		scoped = scoped.Where("("+messageKeyword+" OR request_id IN (?))", pattern, pattern, pattern, auditRequestIDs)
+	}
+	// Status tabs are defined by request_logs, which has no status column on
+	// request_user_messages. Use request_logs only to select which request IDs
+	// qualify; every displayed field still comes from request_user_messages.
+	if query.Status == "ok" || query.Status == "error" {
+		statusIDs := applyRequestLogStatus(applyRequestLogScope(db.Model(&RequestLog{}), query), query.Status).Select("request_id")
+		scoped = scoped.Where("request_id IN (?)", statusIDs)
+	}
+	return scoped
+}
+
+func applyRequestUserMessageScope(db *gorm.DB, query RequestLogQuery) *gorm.DB {
+	if query.Global {
+		return db
+	}
+	switch {
+	case len(query.ProjectIDs) > 0 && len(query.APIKeyIDs) > 0:
+		return db.Where("(project_id IN ? OR api_key_id IN ?)", query.ProjectIDs, query.APIKeyIDs)
+	case len(query.ProjectIDs) > 0:
+		return db.Where("project_id IN ?", query.ProjectIDs)
+	case len(query.APIKeyIDs) > 0:
+		return db.Where("api_key_id IN ?", query.APIKeyIDs)
+	default:
+		return db.Where("1 = 0")
+	}
+}
+
 func (s *GormStore) QueryRequestLogs(query RequestLogQuery) (RequestLogPage, error) {
 	summaryQuery := requestLogBaseQuery(s.db, query)
 	var summaryRow struct {

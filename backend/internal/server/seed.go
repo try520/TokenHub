@@ -280,6 +280,7 @@ func seedDefaultOrgResources(store Store) error {
 			"public_base_url":             "http://localhost:8080",
 			"default_timeout":             "120s",
 			"audit_retention":             "180d",
+			userMessageRetentionField:     "90d",
 			"dashboard_timezone":          "UTC",
 			"quota_timezone":              "UTC",
 			"plugin_marketplace_url":      "",

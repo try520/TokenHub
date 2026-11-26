@@ -180,6 +180,10 @@ type Store interface {
 	RecordRouteAttempts(requestID string, attempts []RouteAttempt)
 	RecordRejectedRequest(project Project, key APIKey, modelName string, stream bool, statusCode int, errorCode string, clientIP string, userAgent string) string
 	RecordRequestPayload(requestID string, requestBody string, requestTruncated bool, responseBody string, responseTruncated bool)
+	RecordRequestUserMessage(message RequestUserMessage)
+	ListRequestUserMessages(requestIDs []string) map[string]RequestUserMessage
+	QueryRequestUserMessages(query RequestLogQuery) (RequestUserMessagePage, error)
+	DeleteRequestUserMessagesBefore(ctx context.Context, cutoff time.Time, batchSize int) (int64, error)
 	CreateImageJob(job ImageJob, prompt string) (ImageJob, error)
 	UpdateImageJobRequest(job ImageJob, prompt string) error
 	ClaimImageJob(id string) (ImageJob, bool, error)

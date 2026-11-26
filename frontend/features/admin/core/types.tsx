@@ -1045,6 +1045,9 @@ export type RequestLog = {
   estimated_cost_usd?: number;
   provider_cost_usd?: number;
   usage_record_count?: number;
+  user_content?: string;
+  sender?: string;
+  team_name?: string;
 };
 
 export type RequestLogPagination = {

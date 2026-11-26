@@ -618,6 +618,11 @@ func (s *Server) Shutdown(ctx context.Context) error {
 			return err
 		}
 	}
+	if s.userMessageRetention != nil {
+		if err := s.userMessageRetention.Shutdown(ctx); err != nil {
+			return err
+		}
+	}
 	if s.providerMonitoring != nil {
 		if err := s.providerMonitoring.Shutdown(ctx); err != nil {
 			return err

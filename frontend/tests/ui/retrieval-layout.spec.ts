@@ -29,23 +29,18 @@ for (const mobile of [false, true]) {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
     api.respond("GET", "/api/admin/audit/events", { data: [] });
     api.respond("GET", "/api/admin/api-keys", { data: [] });
-    const log = { id: "log", request_id: "req-layout", project_id: project.id, api_key_id: "key", model: "ui-bge-rerank", provider_id: "p", provider_model: "bge-reranker-v2-m3", status_code: 200, latency_ms: 70, total_tokens: 53, created_at: fixedTime };
-    const detail: RequestDetail = { log, usage: [], attempts: [], payload: { id: "payload", request_id: log.request_id, created_at: fixedTime, request_body: JSON.stringify({ query: "capital", documents: ["Paris"] }), response_body: JSON.stringify({ results: [{ index: 0, relevance_score: 0.99, document: { text: "Paris is the capital of France." } }] }, null, 2), request_truncated: false, response_truncated: false } };
+    const log = { id: "log", request_id: "req-layout", project_id: project.id, api_key_id: "key", model: "ui-bge-rerank", user_content: "capital of France", sender: "Alice", team_name: "Research", created_at: fixedTime, status_code: 200, latency_ms: 70 };
     api.define("GET", "/api/admin/audit/requests", () => ({ json: { data: [log], pagination: { page: 1, page_size: 20, total: 1, total_pages: 1 }, summary: { all: 1, ok: 1, error: 0, average_latency_ms: 70 } } }), query => expect(Object.fromEntries(query)).toEqual({ page: "1", page_size: "20", status: "all", q: "" }));
-    api.respond("GET", "/api/admin/audit/requests/req-layout", detail);
     await page.goto("/audit");
-    const panel = page.locator(".request-detail-panel");
-    await expect(panel.getByRole("tabpanel", { name: "Response" })).toContainText("Paris is the capital");
-    await panel.getByRole("tab", { name: "Request", exact: true }).click();
-    await expect(panel.getByRole("tabpanel", { name: "Request" })).toContainText("documents");
-    await panel.getByRole("tab", { name: "Response", exact: true }).click();
-    await panel.locator("details").first().locator("summary").click();
-    await expect(panel.getByText("客户端 IP", { exact: true })).toBeVisible();
-    await panel.locator("details").first().locator("summary").click();
+    const table = page.locator("table").filter({ hasText: "capital of France" });
+    await expect(table).toContainText("capital of France");
+    await expect(table).toContainText("Alice");
+    await expect(table).toContainText("ui-bge-rerank");
+    await expect(table).toContainText("Research");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    if (mobile) await panel.scrollIntoViewIfNeeded();
+    if (mobile) await table.scrollIntoViewIfNeeded();
     else await page.evaluate(() => window.scrollTo(0,0));
-    await capture(page, info, panel, `audit-${mobile ? "mobile" : "desktop"}`, "响应优先的请求详情", "viewport");
+    await capture(page, info, table, `audit-${mobile ? "mobile" : "desktop"}`, "请求日志用户消息表格", "viewport");
   });
 }
 

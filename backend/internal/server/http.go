@@ -48,6 +48,7 @@ type Server struct {
 	reconciliationAdmin              *admin.ReconciliationHandler
 	credentialRefresh                *ProviderCredentialRefreshService
 	payloadRetention                 *requestPayloadRetentionService
+	userMessageRetention             *requestUserMessageRetentionService
 	providerMonitoring               *providerMonitoringScheduler
 	providerCatalogSync              *providerCatalogScheduler
 	mux                              *http.ServeMux
@@ -214,6 +215,7 @@ func newWithConfig(store Store, config Config, dependencies ApplicationDependenc
 		reconciliation:                   reconciliation.NewService(dependencies.ReconciliationStore, reconciliationpersistence.NewBillingReader(dependencies.ReconciliationReader)),
 		credentialRefresh:                newProviderCredentialRefreshService(store),
 		payloadRetention:                 newRequestPayloadRetentionService(store),
+		userMessageRetention:             newRequestUserMessageRetentionService(store),
 		mux:                              http.NewServeMux(),
 		publicGatewayOperations:          make(map[gatewayOperation]bool),
 		config:                           config,

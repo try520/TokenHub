@@ -556,6 +556,12 @@ type RequestLog struct {
 	EstimatedCostUSD         float64   `json:"estimated_cost_usd,omitempty" gorm:"-"`
 	ProviderCostUSD          float64   `json:"provider_cost_usd,omitempty" gorm:"-"`
 	UsageRecordCount         int64     `json:"usage_record_count,omitempty" gorm:"-"`
+
+	// UserContent, Sender and TeamName are populated from request_user_messages
+	// when the audit table is read. They are not columns of request_logs.
+	UserContent string `json:"user_content,omitempty" gorm:"-"`
+	Sender      string `json:"sender,omitempty" gorm:"-"`
+	TeamName    string `json:"team_name,omitempty" gorm:"-"`
 }
 
 type RequestPayloadLog struct {
@@ -566,6 +572,21 @@ type RequestPayloadLog struct {
 	RequestTruncated  bool      `json:"request_truncated"`
 	ResponseTruncated bool      `json:"response_truncated"`
 	CreatedAt         time.Time `json:"created_at"`
+}
+
+// RequestUserMessage stores the user's text content captured at the request
+// entry point, independently of the audit payload size limit. Sender and team
+// names are resolved from the stored IDs when the admin log page is read.
+type RequestUserMessage struct {
+	ID             string    `json:"id" gorm:"primaryKey"`
+	RequestID      string    `json:"request_id" gorm:"uniqueIndex"`
+	UserContent    string    `json:"user_content" gorm:"type:text"`
+	AttributedUser string    `json:"attributed_user,omitempty" gorm:"index"`
+	ProjectID      string    `json:"project_id,omitempty" gorm:"index"`
+	TeamID         string    `json:"team_id,omitempty" gorm:"index"`
+	APIKeyID       string    `json:"api_key_id,omitempty" gorm:"index"`
+	ModelName      string    `json:"model_name,omitempty"`
+	CreatedAt      time.Time `json:"created_at" gorm:"index"`
 }
 
 type ImageJob struct {
@@ -1374,8 +1395,12 @@ type CallContext struct {
 	// response started. It replaces the status-code projection for interruption
 	// classification: once a stream commits, the HTTP status cannot change, so
 	// the failure fact must travel as a flag rather than a derived status.
-	StreamFailed   bool
-	Affinity       *RequestAffinity
+	StreamFailed bool
+	Affinity     *RequestAffinity
+	// UserContent is the text of the user's last message, captured from the
+	// decoded request before hook rewriting. It persists independently of the
+	// audit payload limit.
+	UserContent    string
 	requestContext context.Context
 }
 

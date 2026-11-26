@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -126,6 +127,31 @@ func (s *Server) finishCall(completion GatewayCallCompletion) {
 	// re-marshal the whole body on its own; tracing doing the same again would double
 	// that cost and, worse, keep the raw graph alive for as long as an export queue
 	// held the completion.
+	// Capture the user's message text from the in-memory request at the source,
+	// independently of the audit payload size limit. Persisting it here keeps the
+	// user content available for the request-log table even when the audit body
+	// is omitted for being too large.
+	if userContent := userContentFromRequestPayload(completion.RequestPayload); userContent != "" {
+		call := completion.Call
+		attributedUserID := strings.TrimSpace(call.AttributedUserID)
+		if attributedUserID == "" {
+			attributedUserID = usageAttributionUserID(call.Key, call.Project)
+		}
+		teamID := strings.TrimSpace(call.Project.TeamID)
+		if teamID == "" && len(call.Project.Teams) > 0 {
+			teamID = strings.TrimSpace(call.Project.Teams[0].TeamID)
+		}
+		s.store.RecordRequestUserMessage(RequestUserMessage{
+			RequestID:      call.RequestID,
+			UserContent:    userContent,
+			AttributedUser: attributedUserID,
+			ProjectID:      call.Project.ID,
+			TeamID:         teamID,
+			APIKeyID:       call.Key.ID,
+			ModelName:      call.Model.Name,
+			CreatedAt:      completion.FinishedAt,
+		})
+	}
 	requestBody, requestTruncated := auditPayloadBody(completion.RequestPayload)
 	responseBody, responseTruncated := auditPayloadBody(completion.ResponsePayload)
 	s.store.RecordRequestPayload(completion.Call.RequestID, requestBody, requestTruncated, responseBody, responseTruncated)
