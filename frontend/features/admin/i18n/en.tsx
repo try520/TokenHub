@@ -1172,7 +1172,7 @@ export const enTranslations: Record<string, string> = {
     "后台操作、变更对象、操作人和时间": "Admin operations, changed objects, actors, and time",
     "告警事件列表": "Alert Event List",
     "告警通知的渠道、目标和发送结果": "Alert notification channel, target, and delivery result",
-    "发送时间": "Sent At", "发送者": "Sender", "团队名称": "Team Name",
+    "发送时间": "Sent At", "发送者": "Sender", "团队名称": "Team Name", "收起": "Collapse",
     "处理 Key 发放、额度提升和模型开通审批。": "Handle approvals for Key issuance, quota increases, and model access.",
     "多个收件人用英文逗号分隔。": "Separate multiple recipients with commas.",
     "对外模型": "Public Model",

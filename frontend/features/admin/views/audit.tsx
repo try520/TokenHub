@@ -226,7 +226,7 @@ export function AuditView({ api, data, user }: { api: ApiContext; data: AppData;
             <SimpleTable
               columns={[tx("用户内容"), tx("发送者"), tx("模型名称"), tx("团队名称"), tx("发送时间")]}
               rows={requestLogs.map((log) => [
-                log.user_content || "-",
+                <UserContentCell key={log.request_id} content={log.user_content || ""} />,
                 log.sender || "-",
                 log.model || "-",
                 log.team_name || "-",
@@ -273,6 +273,23 @@ function emptyRequestLogSummary(): RequestLogSummary {
     error: 0,
     average_latency_ms: 0,
   };
+}
+
+const USER_CONTENT_PREVIEW_LENGTH = 250;
+
+function UserContentCell({ content }: { content: string }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!content) return <>-</>;
+  if (content.length <= USER_CONTENT_PREVIEW_LENGTH) return <>{content}</>;
+  return (
+    <>
+      <span>{expanded ? content : `${content.slice(0, USER_CONTENT_PREVIEW_LENGTH)}...`}</span>
+      {" "}
+      <button className="text-button" type="button" onClick={() => setExpanded(!expanded)}>
+        {expanded ? tx("收起") : tx("更多")}
+      </button>
+    </>
+  );
 }
 
 export function RequestDetailPanel({
